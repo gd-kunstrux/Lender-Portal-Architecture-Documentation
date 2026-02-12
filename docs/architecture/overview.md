@@ -1,77 +1,106 @@
-# Architecture Overview
+# Lender Portal - Architecture Overview
 
 ## System Purpose
 
-The Lender Portal is a comprehensive lending platform designed to streamline the loan application and management process for financial institutions. The system provides a modern, web-based interface for borrowers, loan officers, and administrators to interact with the lending workflow from application submission through funding.
+The Lender Portal is a specialized web application for bank clients to manage construction loans that are associated with projects in the Kunstrux mobile application. It provides a FlutterFlow-based web interface for bank users to view loan data, process draw requests, communicate via chat, and send mobile app invitations to loan account holders.
 
 ## Core Components
 
 ### Frontend Layer
-- **Borrower Portal**: Customer-facing application interface
-- **Admin Dashboard**: Loan officer and administrator management interface
-- **Mobile Responsive**: Optimized for desktop and mobile devices
+- **FlutterFlow Web Portal**: Low-code web interface for bank users
+  - User authentication and session management
+  - Dashboard views for construction loan portfolios
+  - Construction draw request processing and approval workflows
+  - Real-time chat/messaging interface with project stakeholders
+  - Project information displays and progress tracking
+  - Invitation management for loan account holders to download the mobile app
 
 ### Backend Services
-- **API Gateway**: Centralized entry point for all client requests
-- **Application Service**: Core business logic for loan processing
-- **Document Service**: File upload, storage, and processing
-- **Notification Service**: Email and SMS communications
-- **Integration Service**: Third-party system connections (credit bureaus, banks)
+- **C# .NET API Backend**: Core business logic and API orchestration
+  - RESTful API endpoints serving the FlutterFlow frontend
+  - JWT token validation and user session management
+  - Business logic for loan processing and draw request workflows
+  - Request/response transformation between different API protocols (REST to SOAP)
+  - Integration orchestration between Kunstrux mobile backend and Jack Henry systems
 
 ### Data Layer
-- **Primary Database**: Transactional data storage (PostgreSQL)
-- **Document Store**: File storage and metadata (AWS S3 or similar)
-- **Cache Layer**: Redis for session management and performance
-- **Audit Database**: Immutable audit trail for compliance
+- **PostgreSQL Database**: Primary transactional data storage
+  - User accounts, roles, and permissions
+  - Portal-specific business data and configurations
+  - Audit logs and compliance records
+  - Session management and temporary data caching
+  - Cached data from external systems for performance
 
 ## Technology Stack
 
 ### Frontend
-- React.js with TypeScript
-- Material-UI component library
-- Redux for state management
-- React Router for navigation
+- FlutterFlow (low-code platform)
+- Responsive web design optimized for desktop usage
+- Real-time updates for chat and status changes
 
 ### Backend
-- Node.js with Express.js
-- TypeScript for type safety
-- RESTful API design
-- JWT for authentication
+- C# with .NET Core/.NET 6+
+- RESTful API design principles
+- JWT authentication and authorization
+- SOAP client libraries for Jack Henry integration
 
 ### Infrastructure
-- Docker containerization
-- Kubernetes orchestration
-- AWS cloud infrastructure
-- CI/CD with GitHub Actions
+- AWS cloud hosting (same subscription as Kunstrux mobile backend)
+- EC2 instances for primary compute
+- AWS Lambda for serverless functions and event processing
+- RDS PostgreSQL for database services
+- CloudWatch for monitoring and logging
+- API Gateway for external API management
 
 ## Security Considerations
 
-- End-to-end encryption for sensitive data
-- OAuth 2.0 / OpenID Connect authentication
-- Role-based access control (RBAC)
-- GDPR and CCPA compliance
-- Regular security audits and penetration testing
+- **Authentication**: JWT tokens for user sessions and external API calls
+- **Authorization**: OAuth 2.0 for Jack Henry system integration
+- **Data Protection**: TLS 1.3 encryption for all communications
+- **Access Control**: Role-based access control (RBAC) for different bank user types
+- **Audit Trail**: Comprehensive logging of all user actions and system integrations
+- **Compliance**: Financial industry standards and data protection regulations
 
 ## Scalability
 
-The system is designed to handle:
-- 10,000+ concurrent users
-- 100,000+ loan applications per month
-- Automatic scaling based on demand
-- Multi-region deployment for high availability
+The system is designed to start small and scale with business growth:
+
+- **Initial Scale**: Support for initial bank clients with moderate user load
+- **Growth Planning**: Architecture supports horizontal scaling through EC2 auto-scaling groups
+- **Performance**: Lambda functions for burst capacity and background processing
+- **Database**: RDS PostgreSQL with read replicas for future high-traffic scenarios
+- **Caching**: Database-level caching and application-level optimizations
 
 ## Integration Points
 
-- Credit reporting agencies (Experian, Equifax, TransUnion)
-- Bank payment processors
-- Document verification services
-- Email/SMS gateways
-- Internal systems (CRM, accounting)
+### Kunstrux Mobile Application Backend
+- **Protocol**: REST API with JWT authentication
+- **Data Access**: Project data, draw requests, chat/messaging
+- **Operations**: Read operations for project/loan data, limited write operations for draw request updates
+- **Authentication**: JWT token forwarding from portal user sessions
+
+### Jack Henry jXchange
+- **Protocol**: SOAP API with OAuth 2.0 authentication
+- **Data Access**: Account information and customer data retrieval
+- **Operations**: Read-only operations for initial launch
+- **Authentication**: OAuth 2.0 client credentials flow
 
 ## Development Principles
 
-- Microservices architecture for scalability
-- API-first design approach
-- Test-driven development (TDD)
-- Continuous integration and deployment
-- Infrastructure as code (IaC)
+- **API-First Design**: Backend services designed around API contracts
+- **Microservices Thinking**: Modular architecture for future decomposition
+- **Security by Design**: Security considerations integrated into all components
+- **Observability**: Comprehensive logging, monitoring, and alerting
+- **Infrastructure as Code**: AWS resources managed through code for consistency
+- **Continuous Integration**: Automated testing and deployment pipelines
+
+## Data Flow Summary
+
+1. **User Access**: Bank user authenticates via FlutterFlow → JWT token issued
+2. **Data Retrieval**: FlutterFlow → .NET Backend → Kunstrux REST API (project/loan data)
+3. **Banking Data**: .NET Backend → Jack Henry SOAP API (account/customer info)
+4. **Draw Processing**: FlutterFlow → .NET Backend → Kunstrux REST API (status updates)
+5. **Communication**: Real-time chat data flows through Kunstrux backend
+6. **Invitations**: Portal generates and sends mobile app invitation links
+
+This architecture provides a robust foundation for the Lender Portal while maintaining clear separation between the web portal, mobile ecosystem, and banking systems.

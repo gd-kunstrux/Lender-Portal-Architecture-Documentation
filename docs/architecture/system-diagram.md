@@ -1,4 +1,4 @@
-# System Architecture Diagram
+# Lender Portal - System Architecture Diagram
 
 ## High-Level System Architecture
 
@@ -6,74 +6,37 @@
 graph TB
     %% User Types
     subgraph "Users"
-        Borrower[Borrower<br/>Web/Mobile]
-        Officer[Loan Officer<br/>Admin Portal]
-        Admin[System Admin<br/>Admin Portal]
+        BankUser[Bank User<br/>Loan Officer/Admin]
     end
 
     %% Frontend Layer
     subgraph "Frontend Layer"
-        WebApp[Web Application<br/>React/TypeScript]
-        MobileApp[Mobile App<br/>React Native]
+        FlutterFlow[FlutterFlow Web Portal<br/>Low-Code Interface]
     end
 
-    %% API Gateway
-    Gateway[API Gateway<br/>Load Balancer]
-
-    %% Backend Services
+    %% Backend Layer
     subgraph "Backend Services"
-        Auth[Authentication Service<br/>JWT/OAuth]
-        AppSvc[Application Service<br/>Loan Processing]
-        DocSvc[Document Service<br/>File Management]
-        NotifySvc[Notification Service<br/>Email/SMS]
-        IntegrationSvc[Integration Service<br/>External APIs]
-    end
-
-    %% Data Layer
-    subgraph "Data Layer"
-        PrimaryDB[(Primary Database<br/>PostgreSQL)]
-        DocStore[(Document Store<br/>AWS S3)]
-        Cache[(Redis Cache<br/>Session/Data)]
-        AuditDB[(Audit Database<br/>Immutable Log)]
+        NetBackend[C# .NET Backend<br/>REST API<br/>EC2 + Lambda]
+        PostgresDB[(PostgreSQL Database<br/>RDS)]
     end
 
     %% External Systems
     subgraph "External Systems"
-        CreditBureau[Credit Bureaus<br/>Experian/Equifax]
-        Bank[Banking Systems<br/>Payment Processing]
-        Email[Email/SMS Gateway]
-        CRM[Internal CRM]
+        KunstruxBE[Kunstrux Mobile Backend<br/>REST API<br/>Project Data & Chat]
+        JackHenry[Jack Henry jXchange<br/>SOAP API<br/>Account & Customer Data]
     end
 
     %% Connections
-    Borrower --> WebApp
-    Officer --> WebApp
-    Admin --> WebApp
+    BankUser --> FlutterFlow
+    FlutterFlow --> NetBackend
+    NetBackend --> PostgresDB
 
-    WebApp --> Gateway
-    MobileApp --> Gateway
+    NetBackend --> KunstruxBE
+    NetBackend --> JackHenry
 
-    Gateway --> Auth
-    Gateway --> AppSvc
-    Gateway --> DocSvc
-    Gateway --> NotifySvc
-
-    AppSvc --> PrimaryDB
-    AppSvc --> Cache
-    DocSvc --> DocStore
-    Auth --> PrimaryDB
-    NotifySvc --> PrimaryDB
-
-    AppSvc --> AuditDB
-    DocSvc --> AuditDB
-    Auth --> AuditDB
-
-    IntegrationSvc --> CreditBureau
-    IntegrationSvc --> Bank
-    IntegrationSvc --> Email
-    IntegrationSvc --> CRM
-
-    AppSvc --> IntegrationSvc
+    %% Response flows
+    KunstruxBE --> NetBackend
+    JackHenry --> NetBackend
 
     %% Styling
     classDef frontend fill:#e1f5fe
@@ -81,48 +44,109 @@ graph TB
     classDef data fill:#e8f5e8
     classDef external fill:#fff3e0
 
-    class WebApp,MobileApp frontend
-    class Auth,AppSvc,DocSvc,NotifySvc,IntegrationSvc,Gateway backend
-    class PrimaryDB,DocStore,Cache,AuditDB data
-    class CreditBureau,Bank,Email,CRM external
+    class FlutterFlow frontend
+    class NetBackend,PostgresDB backend
+    class KunstruxBE,JackHenry external
 ```
 
 ## Component Descriptions
 
 ### Frontend Layer
-- **Web Application**: Main interface built with React/TypeScript
-- **Mobile App**: Native mobile experience using React Native
+- **FlutterFlow Web Portal**: Low-code web interface for bank users
+  - User authentication via JWT tokens
+  - Dashboard for construction loan portfolio management
+  - Draw request processing and approval workflows
+  - Real-time chat interface with project stakeholders
+  - Project information displays and progress tracking
+  - Invitation system for loan account holders
 
 ### Backend Services
-- **Authentication Service**: Handles user login, JWT tokens, and permissions
-- **Application Service**: Core loan processing logic and workflow management
-- **Document Service**: File upload, storage, OCR processing, and document management
-- **Notification Service**: Email and SMS communications for status updates
-- **Integration Service**: Interfaces with external credit bureaus, banks, and internal systems
+- **C# .NET Backend**: Core API and business logic layer
+  - RESTful API endpoints serving FlutterFlow frontend
+  - JWT token validation and session management
+  - Business logic for loan processing workflows
+  - Protocol transformation (REST to SOAP for Jack Henry)
+  - Orchestration between Kunstrux and Jack Henry systems
 
 ### Data Layer
-- **Primary Database**: PostgreSQL for transactional data (applications, users, loans)
-- **Document Store**: AWS S3 for file storage with metadata in database
-- **Redis Cache**: Session management and performance optimization
-- **Audit Database**: Immutable log for compliance and audit trails
+- **PostgreSQL Database**: Primary data storage via AWS RDS
+  - User accounts, roles, and permissions
+  - Portal-specific business data and configurations
+  - Audit logs and session data
+  - Cached external system data for performance
 
-### External Integrations
-- **Credit Bureaus**: Real-time credit score and report retrieval
-- **Banking Systems**: Payment processing and fund disbursement
-- **Email/SMS Gateway**: Communication delivery
-- **Internal CRM**: Customer relationship management integration
+### External System Integrations
+- **Kunstrux Mobile Backend**: Separate REST API system
+  - Project data retrieval (construction loan details)
+  - Draw request data (retrieval and status updates)
+  - Chat/messaging functionality
+  - JWT-based authentication for API calls
 
-## Data Flow Patterns
+- **Jack Henry jXchange**: Banking system SOAP API
+  - Account information retrieval
+  - Customer data access
+  - OAuth 2.0 system authentication
+  - Read-only operations for initial launch
 
-1. **Loan Application**: Borrower → Web App → API Gateway → Application Service → Database
-2. **Document Upload**: Borrower → Web App → Document Service → S3 Storage
-3. **Credit Check**: Application Service → Integration Service → Credit Bureau → Response
-4. **Approval Notification**: Application Service → Notification Service → Email Gateway
-5. **Fund Disbursement**: Application Service → Integration Service → Banking System
+## Key Data Flow Patterns
 
-## Security Boundaries
+### 1. User Authentication & Access
+```
+Bank User → FlutterFlow → .NET Backend (JWT validation) → PostgreSQL (user data)
+```
 
-- **DMZ**: API Gateway and authentication services in demilitarized zone
-- **Internal Network**: Core business services behind firewall
-- **Database Security**: Encrypted connections, role-based access
-- **Audit Trail**: All actions logged to immutable audit database
+### 2. Project Data Retrieval
+```
+FlutterFlow → .NET Backend → Kunstrux REST API → Project/Loan Data → .NET Backend → FlutterFlow
+```
+
+### 3. Bank Construction Loan Retrieval
+```
+FlutterFlow → .NET Backend → Jack Henry SOAP API (OAuth) → Loan account data retrieval → .NET Backend → FlutterFlow
+```
+
+### 4. Draw Request Processing
+```
+FlutterFlow → .NET Backend → Kunstrux REST API (status update) → Confirmation → .NET Backend → FlutterFlow
+```
+
+### 5. Chat/Messaging Flow
+```
+Bank User ↔ FlutterFlow ↔ .NET Backend ↔ Kunstrux Chat API ↔ Project Stakeholders
+```
+
+### 6. Invitation System
+```
+FlutterFlow → .NET Backend → Generate Invitation → Send to Loan Account Holder
+```
+
+## Security Architecture
+
+- **Authentication Boundaries**:
+  - Bank users authenticate via FlutterFlow with JWT tokens
+  - External API calls use JWT forwarding (Kunstrux) or OAuth (Jack Henry)
+
+- **Network Security**:
+  - All communications encrypted with TLS 1.3
+  - AWS security groups and VPC isolation
+  - API Gateway for request validation and rate limiting
+
+- **Data Protection**:
+  - Sensitive data encrypted at rest in PostgreSQL
+  - PCI DSS compliance for financial data handling
+  - Audit logging for all user actions and API calls
+
+## Integration Patterns
+
+- **Kunstrux Mobile Backend**: REST API integration with JWT authentication
+  - Primary read operations for project and loan data
+  - Limited write operations for draw request status updates
+  - Real-time chat data synchronization
+
+- **Jack Henry jXchange**: SOAP API integration with OAuth 2.0
+  - System-to-system authentication using OAuth client credentials
+  - Read-only account and customer data retrieval
+  - Structured XML request/response handling
+
+- **Error Handling**: Circuit breaker patterns for external system resilience
+- **Data Consistency**: Eventual consistency with external systems, transaction logging for critical operations

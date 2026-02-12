@@ -1,135 +1,213 @@
-# Data Flow Diagrams
+# Lender Portal - Data Flow Diagrams
 
-## Loan Application Data Flow
+## Project Data Retrieval Flow
 
 ```mermaid
 flowchart TD
-    A[Borrower Starts Application] --> B[Web App Collects<br/>Basic Information]
-    B --> C[Application Service<br/>Validates Data]
-    C --> D{Data Valid?}
+    A[Bank User Logs into<br/>FlutterFlow Portal] --> B[FlutterFlow Validates<br/>JWT Token]
+    B --> C{Token Valid?}
 
-    D -->|No| E[Return Validation Errors<br/>to Borrower]
-    E --> B
+    C -->|No| D[Redirect to Login<br/>Page]
 
-    D -->|Yes| F[Store Application Draft<br/>in Database]
-    F --> G[Generate Application ID]
-    G --> H[Send Confirmation Email<br/>to Borrower]
+    C -->|Yes| E[FlutterFlow Requests<br/>Loan Portfolio Data]
+    E --> F[.NET Backend Receives<br/>API Request]
+    F --> G[Validate JWT Token<br/>Extract User Context]
 
-    H --> I[Borrower Uploads<br/>Required Documents]
-    I --> J[Document Service<br/>Processes Files]
-    J --> K[OCR Text Extraction<br/>from Documents]
-    K --> L[Store Documents in S3<br/>with Metadata]
+    G --> H[.NET Backend Calls<br/>Kunstrux REST API]
+    H --> I[JWT Token Forwarded<br/>in Authorization Header]
+    I --> J[Kunstrux API Validates<br/>JWT Token]
 
-    L --> M[Borrower Completes<br/>Application Submission]
-    M --> N[Application Service<br/>Moves to Under Review]
-    N --> O[Notify Loan Officer<br/>via Email/Dashboard]
+    J --> K{Authentication<br/>Successful?}
+    K -->|No| L[Return 401 Unauthorized<br/>to .NET Backend]
 
-    O --> P[Loan Officer Reviews<br/>Application & Documents]
-    P --> Q{Decision}
+    K -->|Yes| M[Kunstrux Retrieves<br/>Project Data from DB]
+    M --> N[Format Project/Loan Data<br/>as JSON Response]
+    N --> O[Return Data to<br/>.NET Backend]
 
-    Q -->|Request More Info| R[Send Request to Borrower<br/>for Additional Documents]
-    R --> I
+    O --> P[.NET Backend Processes<br/>Response Data]
+    P --> Q[Optionally Cache Data<br/>in PostgreSQL]
+    Q --> R[Transform Data for<br/>FlutterFlow Format]
+    R --> S[Return Formatted Data<br/>to FlutterFlow]
 
-    Q -->|Approve| S[Application Service<br/>Updates Status to Approved]
-    S --> T[Generate Loan Agreement<br/>and Terms]
+    S --> T[FlutterFlow Renders<br/>Loan Portfolio Dashboard]
 
-    Q -->|Deny| U[Application Service<br/>Updates Status to Denied]
-    U --> V[Send Denial Notification<br/>to Borrower]
-
-    T --> W[Send Loan Agreement<br/>to Borrower for Signature]
-    W --> X[Borrower Reviews<br/>and Signs Agreement]
-    X --> Y[Document Service<br/>Verifies Digital Signature]
-    Y --> Z[Application Service<br/>Finalizes Loan]
-    Z --> AA[Integration Service<br/>Initiates Funding Process]
-    AA --> BB[Bank Processes<br/>Fund Disbursement]
-    BB --> CC[Send Funding Confirmation<br/>to Borrower & Officer]
+    L --> U[.NET Backend Returns<br/>Error to FlutterFlow]
+    U --> V[FlutterFlow Shows<br/>Error Message]
 ```
 
-## Authentication Data Flow
+## Draw Request Processing Flow
 
 ```mermaid
 flowchart TD
-    A[User Attempts Login] --> B[Web App Sends<br/>Credentials to API Gateway]
-    B --> C[Authentication Service<br/>Receives Request]
+    A[Bank User Reviews<br/>Draw Request in Portal] --> B[FlutterFlow Displays<br/>Draw Request Details]
+    B --> C{User Action}
 
-    C --> D{User Exists<br/>in Database?}
-    D -->|No| E[Return Invalid<br/>Credentials Error]
+    C -->|Approve| D[FlutterFlow Sends<br/>Approval Request]
+    C -->|Reject| E[FlutterFlow Sends<br/>Rejection Request]
+    C -->|Request Info| F[FlutterFlow Sends<br/>Info Request]
 
-    D -->|Yes| F[Verify Password<br/>Hash]
-    F --> G{Password<br/>Valid?}
+    D --> G[.NET Backend Receives<br/>Approval Request]
+    E --> G
+    F --> G
 
-    G -->|No| E
+    G --> H[Validate User Permissions<br/>for Draw Request]
+    H --> I{Has Permission?}
 
-    G -->|Yes| H[Generate JWT Token<br/>with User Claims]
-    H --> I[Store Session in Redis<br/>Cache]
-    I --> J[Return JWT Token<br/>to Client]
+    I -->|No| J[Return 403 Forbidden<br/>to FlutterFlow]
 
-    J --> K[Client Stores Token<br/>in Local Storage]
-    K --> L[Subsequent API Calls<br/>Include JWT in Header]
+    I -->|Yes| K[.NET Backend Calls<br/>Kunstrux Draw API]
+    K --> L[JWT Token Included<br/>in Request]
+    L --> M[Kunstrux Validates<br/>Token & Permissions]
 
-    L --> M[API Gateway Validates<br/>JWT Token]
-    M --> N{Token Valid<br/>and Not Expired?}
+    M --> N{Valid Request?}
+    N -->|No| O[Return Error Response<br/>to .NET Backend]
 
-    N -->|No| O[Return 401 Unauthorized<br/>Force Re-login]
+    N -->|Yes| P[Kunstrux Updates<br/>Draw Status in DB]
+    P --> Q[Log Status Change<br/>in Audit Trail]
+    Q --> R[Send Notifications<br/>to Project Stakeholders]
 
-    N -->|Yes| P[Extract User Permissions<br/>from Token Claims]
-    P --> Q[Allow API Request<br/>to Proceed]
+    R --> S[Return Success Response<br/>to .NET Backend]
+    S --> T[.NET Backend Logs<br/>Action in PostgreSQL]
+    T --> U[Return Confirmation<br/>to FlutterFlow]
+
+    U --> V[FlutterFlow Updates UI<br/>Shows New Status]
+
+    O --> W[.NET Backend Returns<br/>Error to FlutterFlow]
+    W --> X[FlutterFlow Shows<br/>Error Message]
+
+    J --> Y[FlutterFlow Shows<br/>Permission Denied]
 ```
 
-## Document Processing Data Flow
+## Bank Construction Loan Retrieval Flow
 
 ```mermaid
 flowchart TD
-    A[Borrower Uploads<br/>Document File] --> B[Web App Validates<br/>File Type & Size]
-    B --> C{Valid File?}
+    A[Bank User Requests<br/>Construction Loan Data] --> B[FlutterFlow Sends<br/>Loan Data Request]
+    B --> C[.NET Backend Receives<br/>API Request]
+    C --> D[Validate User Permissions<br/>for Bank Data Access]
 
-    C -->|No| D[Return Error:<br/>Invalid File Type/Size]
+    D --> E{Has Permission?}
+    E -->|No| F[Return 403 Forbidden<br/>to FlutterFlow]
 
-    C -->|Yes| E[Web App Sends File<br/>to Document Service]
-    E --> F[Document Service<br/>Generates Unique ID]
-    F --> G[Store File Temporarily<br/>for Processing]
+    E -->|Yes| G[.NET Backend Initiates<br/>Jack Henry API Call]
+    G --> H[Retrieve OAuth Tokens<br/>from Secure Storage]
+    H --> I[Request Access Token<br/>from Jack Henry OAuth]
+    I --> J[Jack Henry Validates<br/>Client Credentials]
 
-    G --> H[Scan for Viruses<br/>using Antivirus Service]
-    H --> I{Scan Passed?}
+    J --> K{Authentication<br/>Successful?}
+    K -->|No| L[Log Authentication Failure<br/>Return Error to FlutterFlow]
 
-    I -->|No| J[Quarantine File<br/>Send Alert to Admin]
+    K -->|Yes| M[Jack Henry Returns<br/>Access Token]
+    M --> N[.NET Backend Stores<br/>Token Securely]
+    N --> O[Construct SOAP Request<br/>for Loan Account Data]
+    O --> P[Send SOAP Request<br/>to Jack Henry jXchange]
 
-    I -->|Yes| K[Extract Metadata:<br/>File Name, Size, Type]
-    K --> L[Perform OCR<br/>Text Extraction]
-    L --> M[Store Extracted Text<br/>in Database]
+    P --> Q[Jack Henry Processes<br/>Request]
+    Q --> R[Retrieve Loan Account<br/>Data from Banking Database]
+    R --> S[Format Response as<br/>SOAP XML]
+    S --> T[Return SOAP Response<br/>to .NET Backend]
 
-    M --> N[Upload Original File<br/>to AWS S3]
-    N --> O[Generate Secure<br/>Download URL]
-    O --> P[Store File Metadata<br/>in Database with S3 URL]
+    T --> U[.NET Backend Parses<br/>SOAP Response]
+    U --> V[Transform XML to<br/>Internal Data Format]
+    V --> W[Cache Data in<br/>PostgreSQL with TTL]
+    W --> X[Format Data for<br/>FlutterFlow Display]
+    X --> Y[Return Formatted Data<br/>to FlutterFlow]
 
-    P --> Q[Link Document to<br/>Loan Application]
-    Q --> R[Return Success Response<br/>to Web App]
+    Y --> Z[FlutterFlow Renders<br/>Loan Account Information]
 
-    R --> S[Web App Updates UI<br/>to Show Document Status]
+    L --> AA[.NET Backend Returns<br/>Error to FlutterFlow]
+    AA --> BB[FlutterFlow Shows<br/>Error Message]
+
+    F --> CC[FlutterFlow Shows<br/>Permission Denied]
+```
+
+## Real-Time Chat Flow
+
+```mermaid
+flowchart TD
+    A[Bank User Sends<br/>Chat Message] --> B[FlutterFlow Captures<br/>Message Input]
+    B --> C[FlutterFlow Sends Message<br/>to .NET Backend]
+    C --> D[.NET Backend Validates<br/>User Permissions]
+
+    D --> E[.NET Backend Calls<br/>Kunstrux Chat API]
+    E --> F[JWT Token Included<br/>for Authentication]
+    F --> G[Kunstrux Validates<br/>Token & User Access]
+
+    G --> H{Access Valid?}
+    H -->|No| I[Return Permission Error<br/>to .NET Backend]
+
+    H -->|Yes| J[Kunstrux Stores Message<br/>in Chat Database]
+    J --> K[Associate Message with<br/>Project & User Context]
+    K --> L[Broadcast Message to<br/>Active Chat Participants]
+
+    L --> M[Return Success Response<br/>to .NET Backend]
+    M --> N[.NET Backend Logs<br/>Chat Activity]
+    N --> O[Return Confirmation<br/>to FlutterFlow]
+
+    O --> P[FlutterFlow Updates<br/>Chat Interface]
+
+    I --> Q[.NET Backend Returns<br/>Error to FlutterFlow]
+    Q --> R[FlutterFlow Shows<br/>Error in Chat]
+```
+
+## Invitation System Flow
+
+```mermaid
+flowchart TD
+    A[Bank User Initiates<br/>Invitation Process] --> B[FlutterFlow Collects<br/>Recipient Information]
+    B --> C[Validate Email/Phone<br/>Format & Requirements]
+    C --> D{Valid Input?}
+
+    D -->|No| E[Show Validation Errors<br/>to User]
+
+    D -->|Yes| F[FlutterFlow Sends Invitation<br/>Request to .NET Backend]
+    F --> G[.NET Backend Validates<br/>User Permissions]
+    G --> H{Has Permission<br/>to Send Invitations?}
+
+    H -->|No| I[Return 403 Forbidden<br/>to FlutterFlow]
+
+    H -->|Yes| J[.NET Backend Generates<br/>Unique Invitation Token]
+    J --> K[Store Token in PostgreSQL<br/>with Expiration & Context]
+    K --> L[Generate Invitation Link<br/>with Token]
+    L --> M[Send Invitation via<br/>Email/SMS Service]
+
+    M --> N{Delivery<br/>Successful?}
+    N -->|No| O[Log Delivery Failure<br/>Retry or Alert Admin]
+
+    N -->|Yes| P[Log Invitation Sent<br/>in Audit Trail]
+    P --> Q[Return Success Response<br/>to FlutterFlow]
+
+    Q --> R[FlutterFlow Shows<br/>Invitation Sent Confirmation]
+
+    I --> S[FlutterFlow Shows<br/>Permission Error]
+
+    O --> T[Handle Failed Delivery<br/>Gracefully]
 ```
 
 ## Key Data Flow Principles
 
 ### Synchronous vs Asynchronous Processing
 
-- **Synchronous**: User-facing operations (login, form validation, basic CRUD)
-- **Asynchronous**: Background processing (OCR, credit checks, notifications, file processing)
+- **Synchronous**: User-facing operations (login, data retrieval, permission checks)
+- **Asynchronous**: Background processing (notifications, data synchronization, audit logging)
 
-### Error Handling
+### Error Handling Patterns
 
-- **Client Errors (4xx)**: Validation errors, authentication failures
-- **Server Errors (5xx)**: System failures, database connection issues
-- **Retry Logic**: Automatic retries for transient failures (network timeouts, service unavailable)
+- **Authentication Errors (401/403)**: Clear error messages, redirect to login when needed
+- **External API Failures**: Circuit breaker pattern, graceful degradation, retry logic
+- **Validation Errors (400)**: Detailed field-level error messages for user correction
+- **System Errors (500)**: Generic error messages, detailed logging for debugging
 
-### Data Consistency
+### Data Consistency Approaches
 
-- **ACID Transactions**: Critical financial operations (loan approval, fund disbursement)
-- **Eventual Consistency**: Non-critical operations (notifications, audit logging)
-- **Saga Pattern**: Complex multi-step operations with compensation logic
+- **Strong Consistency**: User permission checks, financial data updates
+- **Eventual Consistency**: Cached external data, chat message delivery
+- **Transactional Integrity**: Draw request status changes, audit log entries
 
 ### Security Controls
 
-- **Input Validation**: All user inputs validated on client and server
-- **Encryption**: Sensitive data encrypted at rest and in transit
-- **Audit Trail**: All data changes logged with user context and timestamp
-- **Data Masking**: PII data masked in logs and non-production environments
+- **Authentication**: JWT validation on every API call, token forwarding to external systems
+- **Authorization**: Permission checks before sensitive operations, OAuth for system-to-system auth
+- **Encryption**: TLS 1.3 for all communications, encrypted data at rest
+- **Audit Trail**: Comprehensive logging of all user actions and data access
+- **Input Validation**: Server-side validation of all external inputs, SQL injection prevention

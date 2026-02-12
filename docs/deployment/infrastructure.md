@@ -1,8 +1,8 @@
-# Infrastructure and Deployment
+# Lender Portal - Infrastructure and Deployment
 
 ## Overview
 
-The Lender Portal system is deployed on AWS using a combination of managed services and containerized applications orchestrated through Kubernetes. This document outlines the infrastructure architecture, deployment processes, and operational procedures.
+The Lender Portal is deployed on AWS using a hybrid compute strategy with EC2 instances for primary services and Lambda functions for serverless workloads. This architecture supports the initial small-scale deployment while providing scalability for future growth. The infrastructure is hosted in the same AWS account as the Kunstrux mobile application backend.
 
 ## Cloud Architecture
 
@@ -10,139 +10,197 @@ The Lender Portal system is deployed on AWS using a combination of managed servi
 
 ```mermaid
 graph TB
-    subgraph "Content Delivery"
-        CloudFront[CloudFront<br/>CDN]
-        WAF[WAF<br/>Web Firewall]
-    end
-
     subgraph "Compute Layer"
-        EKS[Amazon EKS<br/>Kubernetes Cluster]
-        Fargate[Fargate<br/>Serverless Containers]
-        Lambda[Lambda<br/>Serverless Functions]
+        EC2[EC2 Instances<br/>Windows/Linux<br/>C# .NET Apps]
+        Lambda[Lambda Functions<br/>Serverless<br/>Event Processing]
+        AutoScaling[Auto Scaling Groups<br/>EC2 Scaling]
     end
 
     subgraph "API Gateway"
-        API Gateway[API Gateway<br/>REST/GraphQL]
-        Cognito[Cognito<br/>User Authentication]
+        APIGateway[API Gateway<br/>REST API<br/>Rate Limiting]
     end
 
     subgraph "Data Layer"
         RDS[RDS PostgreSQL<br/>Primary Database]
-        Aurora[Aurora PostgreSQL<br/>Read Replicas]
-        ElastiCache[ElastiCache Redis<br/>Session Cache]
-        DocumentDB[DocumentDB<br/>Audit Database]
+        ElastiCache[ElastiCache Redis<br/>Session Cache<br/>Optional]
     end
 
-    subgraph "Storage"
-        S3[S3 Buckets<br/>File Storage]
-        Glacier[Glacier<br/>Archive Storage]
+    subgraph "Storage & Content"
+        S3[S3 Buckets<br/>Static Assets<br/>Backups]
+        CloudFront[CloudFront<br/>CDN for Assets]
     end
 
-    subgraph "Security & Monitoring"
+    subgraph "Security & Identity"
         KMS[KMS<br/>Key Management]
-        CloudWatch[CloudWatch<br/>Monitoring]
-        XRay[X-Ray<br/>Tracing]
-        GuardDuty[GuardDuty<br/>Threat Detection]
+        SecretsManager[Secrets Manager<br/>Credentials]
+        WAF[WAF<br/>Web Protection]
+    end
+
+    subgraph "Monitoring & Logging"
+        CloudWatch[CloudWatch<br/>Metrics & Logs]
+        XRay[X-Ray<br/>Tracing<br/>Optional]
     end
 
     subgraph "CI/CD Pipeline"
         CodePipeline[CodePipeline<br/>CI/CD]
         CodeBuild[CodeBuild<br/>Build Service]
-        ECR[ECR<br/>Container Registry]
     end
 
     %% Connections
-    CloudFront --> WAF
-    WAF --> API Gateway
-    API Gateway --> Cognito
-    API Gateway --> EKS
-    EKS --> RDS
-    EKS --> Aurora
-    EKS --> ElastiCache
-    EKS --> DocumentDB
-    EKS --> S3
-    EKS --> KMS
+    APIGateway --> EC2
+    APIGateway --> Lambda
+    EC2 --> RDS
+    EC2 --> ElastiCache
+    Lambda --> RDS
+    EC2 --> S3
+    Lambda --> S3
+    CloudFront --> S3
+
+    EC2 --> KMS
+    Lambda --> KMS
+    EC2 --> SecretsManager
+    Lambda --> SecretsManager
 
     CodePipeline --> CodeBuild
-    CodeBuild --> ECR
-    ECR --> EKS
+    CodeBuild --> EC2
+    CodeBuild --> Lambda
 
-    EKS --> CloudWatch
-    EKS --> XRay
-    CloudWatch --> GuardDuty
+    EC2 --> CloudWatch
+    Lambda --> CloudWatch
+    APIGateway --> CloudWatch
+    RDS --> CloudWatch
 ```
 
 ## Environment Architecture
 
 ### Production Environment
-- **Region**: us-east-1 (Primary), us-west-2 (DR)
-- **Availability Zones**: 3 AZs for high availability
-- **Kubernetes**: EKS cluster with 3 node groups
-- **Database**: Multi-AZ RDS PostgreSQL with read replicas
-- **CDN**: CloudFront with WAF protection
-- **Monitoring**: Full CloudWatch, X-Ray, and third-party APM
+- **Region**: us-east-1 (Primary)
+- **Availability Zones**: 2 AZs for high availability
+- **Compute**: EC2 instances with Auto Scaling Groups
+- **Serverless**: Lambda functions for background processing
+- **Database**: Multi-AZ RDS PostgreSQL
+- **CDN**: CloudFront for static asset delivery
+- **Monitoring**: CloudWatch with custom dashboards and alerts
 
 ### Staging Environment
 - **Region**: us-east-1
 - **Availability Zones**: Single AZ (cost optimization)
-- **Kubernetes**: EKS cluster with auto-scaling
+- **Compute**: Smaller EC2 instances with basic auto-scaling
 - **Database**: Single RDS instance (subset of production data)
-- **Monitoring**: CloudWatch basic metrics
+- **Monitoring**: CloudWatch basic metrics and logs
 
 ### Development Environment
 - **Region**: us-east-1
-- **Infrastructure**: Ephemeral environments via CDK/Terraform
-- **Database**: Shared RDS instance with database isolation
-- **Access**: VPN required for security
+- **Compute**: On-demand EC2 instances or developer workstations
+- **Database**: Shared RDS instance with schema isolation
+- **Access**: VPN or Direct Connect for security
 
-## Container Strategy
+## Compute Strategy
 
-### Microservices Architecture
+### EC2 Instance Configuration
 
-Each service runs as a container in Kubernetes:
+Primary application servers run on EC2 instances:
 
 ```yaml
-# Example deployment manifest
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: application-service
-spec:
-  replicas: 3
-  selector:
-    matchLabels:
-      app: application-service
-  template:
-    metadata:
-      labels:
-        app: application-service
-    spec:
-      containers:
-      - name: application-service
-        image: lenderportal/application-service:v1.2.3
-        ports:
-        - containerPort: 3000
-        env:
-        - name: DATABASE_URL
-          valueFrom:
-            secretKeyRef:
-              name: db-secret
-              key: connection-string
-        resources:
-          requests:
-            memory: "512Mi"
-            cpu: "250m"
-          limits:
-            memory: "1Gi"
-            cpu: "500m"
+# CloudFormation/EC2 Auto Scaling Group Configuration
+Resources:
+  LenderPortalASG:
+    Type: AWS::AutoScaling::AutoScalingGroup
+    Properties:
+      LaunchTemplate:
+        LaunchTemplateId: !Ref LaunchTemplate
+        Version: '1'
+      MinSize: '2'
+      MaxSize: '10'
+      DesiredCapacity: '2'
+      AvailabilityZones:
+        - us-east-1a
+        - us-east-1b
+      HealthCheckType: ELB
+      HealthCheckGracePeriod: 300
+      TargetGroupARNs:
+        - !Ref TargetGroup
+
+  LaunchTemplate:
+    Type: AWS::EC2::LaunchTemplate
+    Properties:
+      ImageId: ami-12345678  # Windows Server with .NET
+      InstanceType: t3.medium
+      KeyName: lender-portal-key
+      SecurityGroupIds:
+        - !Ref InstanceSecurityGroup
+      UserData:
+        Fn::Base64: |
+          <powershell>
+          # Install and configure .NET application
+          # Setup IIS or self-hosted service
+          </powershell>
 ```
 
-### Service Mesh
+### Lambda Function Configuration
 
-- **Istio**: Service mesh for traffic management, security, and observability
-- **Mutual TLS**: Encrypted service-to-service communication
-- **Circuit Breakers**: Fault tolerance and resilience
-- **Canary Deployments**: Gradual rollout of new versions
+Serverless functions for background processing and API endpoints:
+
+```yaml
+# Lambda function for background tasks
+BackgroundProcessorFunction:
+  Type: AWS::Lambda::Function
+  Properties:
+    Runtime: dotnet6
+    Handler: LenderPortal.BackgroundProcessor::FunctionHandler
+    Code:
+      S3Bucket: lender-portal-deployments
+      S3Key: background-processor.zip
+    Environment:
+      Variables:
+        DATABASE_CONNECTION: !Ref DBConnectionString
+        JWT_SECRET: !Ref JWTSecret
+    MemorySize: 512
+    Timeout: 300
+    VpcConfig:
+      SecurityGroupIds:
+        - !Ref LambdaSecurityGroup
+      SubnetIds:
+        - !Ref PrivateSubnet1
+        - !Ref PrivateSubnet2
+```
+
+## API Gateway Configuration
+
+### REST API Setup
+
+```yaml
+# API Gateway configuration
+LenderPortalAPI:
+  Type: AWS::ApiGateway::RestApi
+  Properties:
+    Name: LenderPortalAPI
+    Description: REST API for Lender Portal
+    EndpointConfiguration:
+      Types:
+        - REGIONAL
+
+# Example resource and method
+LoansResource:
+  Type: AWS::ApiGateway::Resource
+  Properties:
+    RestApiId: !Ref LenderPortalAPI
+    ParentId: !GetAtt LenderPortalAPI.RootResourceId
+    PathPart: loans
+
+LoansGetMethod:
+  Type: AWS::ApiGateway::Method
+  Properties:
+    RestApiId: !Ref LenderPortalAPI
+    ResourceId: !Ref LoansResource
+    HttpMethod: GET
+    AuthorizationType: COGNITO_USER_POOLS
+    AuthorizerId: !Ref CognitoAuthorizer
+    Integration:
+      Type: AWS_PROXY
+      IntegrationHttpMethod: POST
+      Uri: !Sub arn:aws:apigateway:${AWS::Region}:lambda:path/2015-03-31/functions/${LoanServiceFunction.Arn}/invocations
+```
 
 ## CI/CD Pipeline
 
@@ -150,7 +208,7 @@ spec:
 
 ```yaml
 # .github/workflows/deploy.yml
-name: Deploy to Production
+name: Deploy to AWS
 
 on:
   push:
@@ -160,21 +218,21 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-latest
+    runs-on: windows-latest
     steps:
     - uses: actions/checkout@v3
-    - name: Setup Node.js
-      uses: actions/setup-node@v3
+    - name: Setup .NET
+      uses: actions/setup-dotnet@v3
       with:
-        node-version: '18'
-    - name: Install dependencies
-      run: npm ci
-    - name: Run tests
-      run: npm test
+        dotnet-version: '6.0.x'
+    - name: Restore dependencies
+      run: dotnet restore
     - name: Build
-      run: npm run build
+      run: dotnet build --no-restore
+    - name: Test
+      run: dotnet test --no-build --verbosity normal
 
-  build-and-push:
+  build-and-deploy:
     needs: test
     runs-on: ubuntu-latest
     steps:
@@ -184,105 +242,160 @@ jobs:
         aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
         aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
         aws-region: us-east-1
-    - name: Login to Amazon ECR
-      id: login-ecr
-      uses: aws-actions/amazon-ecr-login@v1
-    - name: Build and push Docker image
-      run: |
-        docker build -t lenderportal/app-service .
-        docker tag lenderportal/app-service:latest ${{ steps.login-ecr.outputs.registry }}/lenderportal/app-service:${{ github.sha }}
-        docker push ${{ steps.login-ecr.outputs.registry }}/lenderportal/app-service:${{ github.sha }}
 
-  deploy:
-    needs: build-and-push
-    runs-on: ubuntu-latest
-    steps:
-    - name: Configure AWS credentials
-      uses: aws-actions/configure-aws-credentials@v2
-      with:
-        aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
-        aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
-        aws-region: us-east-1
-    - name: Deploy to EKS
+    - name: Build and package .NET application
       run: |
-        aws eks update-kubeconfig --name lenderportal-prod
-        kubectl set image deployment/application-service application-service=${{ steps.login-ecr.outputs.registry }}/lenderportal/app-service:${{ github.sha }}
-        kubectl rollout status deployment/application-service
+        dotnet publish -c Release -o ./publish
+        zip -r lender-portal-app.zip ./publish/
+
+    - name: Deploy to EC2
+      run: |
+        aws s3 cp lender-portal-app.zip s3://lender-portal-deployments/
+        aws lambda update-function-code --function-name background-processor --s3-bucket lender-portal-deployments --s3-key background-processor.zip
+
+    - name: Run database migrations
+      run: |
+        aws lambda invoke --function-name run-migrations output.json
 ```
 
 ## Database Architecture
 
-### Primary Database (PostgreSQL)
+### PostgreSQL Configuration
 
 ```sql
--- Example schema
-CREATE TABLE applications (
+-- Core tables for Lender Portal
+CREATE TABLE users (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    user_id UUID NOT NULL REFERENCES users(id),
-    status VARCHAR(50) NOT NULL DEFAULT 'draft',
-    loan_amount DECIMAL(12,2) NOT NULL,
-    loan_type VARCHAR(50) NOT NULL,
+    email VARCHAR(255) UNIQUE NOT NULL,
+    bank_id VARCHAR(100) NOT NULL,
+    role VARCHAR(50) NOT NULL DEFAULT 'user',
+    jwt_sub VARCHAR(255) UNIQUE,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 
-CREATE TABLE documents (
+CREATE TABLE projects (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
-    application_id UUID NOT NULL REFERENCES applications(id),
-    type VARCHAR(50) NOT NULL,
-    filename VARCHAR(255) NOT NULL,
-    s3_key VARCHAR(500) NOT NULL,
-    ocr_text TEXT,
-    status VARCHAR(50) DEFAULT 'processing',
+    kunstrux_project_id VARCHAR(255) UNIQUE NOT NULL,
+    bank_id VARCHAR(100) NOT NULL,
+    project_name VARCHAR(500) NOT NULL,
+    loan_amount DECIMAL(15,2),
+    status VARCHAR(50) DEFAULT 'active',
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW(),
+    cached_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE draw_requests (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    project_id UUID NOT NULL REFERENCES projects(id),
+    kunstrux_draw_id VARCHAR(255) UNIQUE NOT NULL,
+    amount DECIMAL(15,2) NOT NULL,
+    status VARCHAR(50) NOT NULL DEFAULT 'pending',
+    requested_by UUID NOT NULL REFERENCES users(id),
+    processed_at TIMESTAMP WITH TIME ZONE,
+    created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+);
+
+CREATE TABLE audit_log (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    user_id UUID REFERENCES users(id),
+    action VARCHAR(255) NOT NULL,
+    resource_type VARCHAR(100) NOT NULL,
+    resource_id VARCHAR(255),
+    details JSONB,
+    ip_address INET,
+    user_agent TEXT,
     created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
 );
 ```
 
-### Read Replicas
+### Connection and Security
 
-- **Purpose**: Offload read traffic from primary database
-- **Configuration**: 2 read replicas in different AZs
-- **Failover**: Automatic promotion to primary if needed
-
-### Backup Strategy
-
-- **Daily backups**: Automated snapshots retained for 30 days
-- **Weekly backups**: Retained for 1 year
-- **Point-in-time recovery**: Up to 5 minutes granularity
-- **Cross-region backup**: Critical data replicated to DR region
+- **Connection Pooling**: Application-level connection pooling
+- **SSL/TLS**: Required for all database connections
+- **Encryption**: Data at rest encrypted with KMS
+- **Backup**: Automated daily backups with 30-day retention
 
 ## Monitoring and Observability
 
-### Application Monitoring
+### CloudWatch Monitoring
 
-- **CloudWatch**: Infrastructure and application metrics
-- **X-Ray**: Distributed tracing for request flows
-- **Application Insights**: Custom business metrics
+```yaml
+# CloudWatch dashboard configuration
+Resources:
+  ApplicationDashboard:
+    Type: AWS::CloudWatch::Dashboard
+    Properties:
+      DashboardName: LenderPortal-Application
+      DashboardBody: !Sub |
+        {
+          "widgets": [
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/EC2", "CPUUtilization", "AutoScalingGroupName", "LenderPortalASG"]
+                ],
+                "view": "timeSeries",
+                "stacked": false,
+                "region": "${AWS::Region}",
+                "title": "EC2 CPU Utilization"
+              }
+            },
+            {
+              "type": "metric",
+              "properties": {
+                "metrics": [
+                  ["AWS/Lambda", "Duration", "FunctionName", "background-processor"]
+                ],
+                "view": "timeSeries",
+                "region": "${AWS::Region}",
+                "title": "Lambda Function Duration"
+              }
+            }
+          ]
+        }
+```
 
 ### Logging Strategy
 
-- **Centralized logging**: All logs aggregated in CloudWatch Logs
-- **Log retention**: 1 year for application logs, 7 years for audit logs
-- **Log analysis**: Automated alerting on error patterns
+- **Application Logs**: Structured JSON logging to CloudWatch Logs
+- **API Gateway Logs**: Access logs with detailed request/response information
+- **Database Logs**: PostgreSQL logs monitored for performance and errors
+- **Retention**: 1 year for application logs, 7 years for audit/compliance logs
 
-### Alerting
+### Alerting Configuration
 
 ```yaml
-# Example CloudWatch alarm
+# Example CloudWatch alarms
 Resources:
-  HighErrorRateAlarm:
+  HighCPUAlarm:
     Type: AWS::CloudWatch::Alarm
     Properties:
-      AlarmName: High Application Error Rate
+      AlarmName: High EC2 CPU Utilization
       ComparisonOperator: GreaterThanThreshold
       EvaluationPeriods: 2
-      MetricName: ErrorRate
-      Namespace: AWS/ApplicationELB
+      MetricName: CPUUtilization
+      Namespace: AWS/EC2
       Period: 300
       Statistic: Average
-      Threshold: 5.0
+      Threshold: 80.0
       AlarmActions:
-        - !Ref ErrorNotificationTopic
+        - !Ref NotificationTopic
+
+  APIErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmName: High API Error Rate
+      ComparisonOperator: GreaterThanThreshold
+      EvaluationPeriods: 1
+      MetricName: 5XXError
+      Namespace: AWS/ApiGateway
+      Period: 300
+      Statistic: Sum
+      Threshold: 5
+      AlarmActions:
+        - !Ref NotificationTopic
 ```
 
 ## Security Measures
@@ -290,46 +403,51 @@ Resources:
 ### Network Security
 
 - **VPC**: Isolated network with public/private subnets
-- **Security Groups**: Least-privilege access rules
-- **NACLs**: Network-level access control
-- **WAF**: Protection against common web attacks
+- **Security Groups**: Granular access rules for EC2, Lambda, and RDS
+- **NACLs**: Network-level access control for subnets
+- **WAF**: Protection against common web attacks on API Gateway
 
 ### Data Protection
 
-- **Encryption at rest**: All data encrypted using KMS
-- **Encryption in transit**: TLS 1.3 for all communications
-- **Data classification**: PII, financial data properly classified and protected
+- **Encryption at Rest**: RDS data encrypted with KMS, S3 objects encrypted
+- **Encryption in Transit**: TLS 1.3 for all service communications
+- **Secrets Management**: Sensitive credentials stored in AWS Secrets Manager
+- **Key Management**: AWS KMS for encryption key management
 
 ### Access Control
 
-- **IAM**: Least-privilege access for AWS resources
-- **RBAC**: Role-based access within applications
-- **MFA**: Required for all administrative access
-- **Audit logging**: All access attempts logged and monitored
-
-## Disaster Recovery
-
-### RTO/RPO Objectives
-
-- **Recovery Time Objective (RTO)**: 4 hours for critical systems
-- **Recovery Point Objective (RPO)**: 15 minutes data loss tolerance
-
-### DR Strategy
-
-- **Multi-region deployment**: Active-passive configuration
-- **Automated failover**: DNS-based routing for disaster scenarios
-- **Regular DR testing**: Quarterly failover simulations
+- **IAM**: Least-privilege access for AWS resources and services
+- **Application RBAC**: Role-based access control within the application
+- **MFA**: Required for all administrative AWS console access
+- **Audit Trail**: All access attempts and actions logged for compliance
 
 ## Cost Optimization
 
 ### Resource Optimization
 
-- **Auto-scaling**: Kubernetes HPA based on CPU/memory usage
-- **Spot instances**: For non-critical workloads
-- **Reserved instances**: For predictable baseline workloads
+- **Auto Scaling**: EC2 instances scale based on CPU/memory usage (2-10 instances)
+- **Lambda**: Serverless functions for variable workloads, pay-per-execution
+- **Reserved Instances**: Consider for baseline EC2 capacity as usage grows
+- **Spot Instances**: Evaluate for non-critical background processing
 
 ### Storage Optimization
 
-- **S3 lifecycle policies**: Automatic transition to cheaper storage classes
-- **RDS storage optimization**: Right-sizing storage allocations
-- **Backup retention policies**: Balancing compliance with cost efficiency
+- **RDS Storage**: Right-size storage allocations, monitor usage trends
+- **S3 Lifecycle**: Automatic transition to cheaper storage classes for old data
+- **Backup Retention**: Balance compliance requirements with storage costs
+- **CloudWatch Retention**: Configure appropriate log retention periods
+
+## Scalability Considerations
+
+### Horizontal Scaling
+
+- **EC2 Auto Scaling**: Automatically add/remove instances based on load
+- **Lambda Concurrency**: Configure reserved concurrency for critical functions
+- **Database Scaling**: Read replicas for read-heavy workloads (future)
+
+### Performance Optimization
+
+- **Caching**: ElastiCache Redis for session data and frequent queries
+- **CDN**: CloudFront for static asset delivery
+- **Database Indexing**: Optimize queries with appropriate indexes
+- **Connection Pooling**: Efficient database connection management
